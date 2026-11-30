@@ -10,7 +10,16 @@ Raspberry Pi 5와 Adafruit 1.3인치 240×240 TFT Bonnet으로 만드는 턴제 
 
 ## 현재 단계
 
-프로젝트 구조와 개발 설계를 준비하는 단계입니다. 아래 구조를 기준으로 콘솔에서 검증할 게임 규칙을 구현한 후 TFT 화면과 입력을 연결합니다. 실제 장치에서의 실행 결과는 별도로 기록합니다.
+| 상태 | 내용 |
+| --- | --- |
+| 완료 | 설계·공개 저장소·결과보고서 초안·시연 영상 구성 |
+| 완료 | 콘솔에서 설치·강화·수리·턴 처리·승패·재시작 |
+| 완료 | Windows Python 3.12.10에서 규칙·설정 테스트 21개 통과 |
+| 미완료 | TFT 화면, 조이스틱·버튼 입력, 이미지·연출 |
+| 검증 필요 | 실제 Pi 실행, 가독성, 게임 난이도와 시간, 5판 연속 플레이 |
+| 미완료 | 최종 결과보고서·영상 촬영·YouTube 업로드·LXP 제출 |
+
+현재 버전은 콘솔 기반 코드입니다. TFT 게임 완성본은 아니며, 자동 테스트 통과를 실물 동작 검증으로 간주하지 않습니다. 초기 밸런스 값은 조정 대상입니다.
 
 ## 파일 구성
 
@@ -29,6 +38,68 @@ Project/
 ```
 
 화면과 하드웨어를 연결할 때 `renderer.py`, `inputs.py`, `hardware.py`를 추가합니다. 게임 규칙은 TFT나 GPIO에 의존하지 않습니다.
+
+## 실행 — Windows PowerShell
+
+현재 코드는 Python 3.10 이상과 표준 라이브러리만 사용하므로 추가 패키지 설치가 필요 없습니다.
+
+```powershell
+cd 'C:\Users\ASUS\Desktop\항공대\임베디드\Project'
+python main.py
+```
+
+실행 후 다음과 같이 입력합니다. 진입로 번호는 1~3입니다.
+
+```text
+build 1
+end
+build 2
+end
+upgrade 1
+repair
+status
+new
+quit
+```
+
+각 줄은 독립적인 명령 예시입니다. 에너지·행동·체력 조건에 맞지 않는 명령은 안내만 표시합니다. `help`로 명령을 확인할 수 있습니다.
+
+```powershell
+python main.py --check
+python -m unittest discover -s tests -v
+```
+
+`--check`는 설정과 초기 상태만 확인하고 종료합니다. 콘솔에는 발전소와 가까운 칸부터 표시하며, `N`은 일반형, `A`는 중장갑형, 뒤 숫자는 남은 체력입니다.
+
+## Raspberry Pi로 가져오기 — 향후 진행
+
+아래 명령은 이 프로젝트를 Pi에 아직 복제하지 않았을 때 Pi의 SSH 터미널에서 실행합니다. 기존 폴더가 있으면 새로 복제하지 말고 먼저 상태를 확인합니다. 이번 준비 작업에서는 Pi에 복제하거나 실행하지 않았습니다.
+
+```bash
+mkdir -p /home/rladnqls14/projects
+git clone https://github.com/rladnqls14/last-power-station.git /home/rladnqls14/projects/tft-game
+cd /home/rladnqls14/projects/tft-game
+source /home/rladnqls14/.venvs/adafruit/bin/activate
+python main.py --check
+python main.py
+```
+
+현재 명령은 콘솔 버전을 실행합니다. TFT 통합 시 기존 가상환경의 라이브러리를 확인하고 실제 실행 방법을 추가합니다.
+
+## 변경 기록 남기기
+
+검증 후 변경한 파일을 확인하고 해당 파일만 stage합니다. 아래는 `game.py`를 수정한 경우의 예시입니다.
+
+```powershell
+python -m unittest discover -s tests -v
+git diff
+git add game.py
+git diff --cached
+git commit -m "fix: correct turn resolution"
+git push
+```
+
+- 변경 사항을 검증하고, 사용자가 요청할 때 커밋·GitHub push를 진행합니다. 기본 브랜치는 `main`입니다.
 
 ## 개발 원칙
 

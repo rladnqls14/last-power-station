@@ -1,0 +1,31 @@
+{
+  "lanes": 3,
+  "cells": 4,
+  "max_health": 12,
+  "initial_energy": 6,
+  "energy_per_turn": 3,
+  "actions_per_turn": 2,
+  "build_cost": 4,
+  "upgrade_costs": [4, 6],
+  "tower_damage": [2, 3, 5],
+  "repair_cost": 3,
+  "repair_amount": 3,
+  "enemies": {
+    "normal": {"health": 3, "damage": 2},
+    "armored": {"health": 7, "damage": 4}
+  },
+  "waves": [
+    ["normal", null, null],
+    [null, "normal", null],
+    [null, null, "normal"],
+    ["normal", "normal", null],
+    [null, "normal", "normal"],
+    ["armored", null, "normal"],
+    ["normal", "normal", "normal"],
+    [null, "armored", "normal"],
+    ["armored", "normal", "normal"],
+    ["normal", "armored", "normal"],
+    ["armored", "normal", "armored"],
+    ["armored", "armored", "armored"]
+  ]
+}
