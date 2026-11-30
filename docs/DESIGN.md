@@ -19,7 +19,21 @@
 
 Windows의 `C:\Users\ASUS\Desktop\항공대\임베디드\Project`에서 수정·테스트·commit·GitHub push를 진행합니다. Raspberry Pi의 `/home/rladnqls14/projects/tft-game`는 유선 LAN으로 Git 번들을 받아 실행하는 위치입니다. Pi의 인터넷 연결은 이 코드 전송에 필요하지 않습니다.
 
-현재 번들 전송과 Pi 실행은 검증 대기 상태입니다. 기존 네트워크·SSH·VNC·GPIO 설정을 변경하지 않습니다. 자세한 절차는 [전송 안내](TRANSFER.md)에 있습니다. 향후 Remote-SSH에서 직접 편집하는 방식으로 바꾸면 코드 수정 위치와 동기화 절차를 다시 정리합니다.
+사용자 제공 결과로 번들 SCP 전송 성공과 Pi Python 3.13.5의 테스트 21개 통과를 확인했습니다. 콘솔 전체 플레이와 TFT·버튼 연결은 아직 검증하지 않았습니다. 기존 네트워크·SSH·VNC·GPIO 설정을 변경하지 않습니다. 자세한 절차는 [전송 안내](TRANSFER.md)에 있습니다. 향후 Remote-SSH에서 직접 편집하는 방식으로 바꾸면 코드 수정 위치와 동기화 절차를 다시 정리합니다.
+
+## 의존성 제한과 하드웨어 계획
+
+사용자 요청에 따른 개발 기준은 **외부 라이브러리 사용 금지**입니다. 이는 수업 규정이 공식 확인됐다는 의미가 아니라 이 프로젝트에서 채택한 제한입니다.
+
+- 허용: Python 표준 라이브러리, 프로젝트에서 직접 작성한 코드, 운영체제가 제공하는 장치 인터페이스.
+- 금지: 기존 설치 여부와 관계없는 외부 라이브러리 import, 외부 라이브러리 소스의 복사·포함, 다른 프로그램·공유 라이브러리를 통한 금지 라이브러리의 간접 사용.
+- 기존 Adafruit/Blinka, Pillow, NumPy 등은 시스템에 보존하되 프로젝트에서 사용하지 않습니다. 새 외부 패키지도 설치하지 않습니다.
+
+화면은 `bytearray` 기반 RGB565 버퍼에 도형과 간단한 비트맵 글자를 직접 그리는 방향으로 준비합니다. 외부 이미지 디코더·폰트 렌더러에 의존하지 않는 형식부터 사용하며 한글 전체 출력은 구현 범위와 가독성을 확인한 뒤 결정합니다.
+
+Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html)와 [GPIO character device API](https://docs.kernel.org/userspace-api/gpio/chardev.html)를 제공합니다. Python의 `os`, `fcntl`, `struct` 등으로 이 인터페이스를 호출하고 ST7789 초기화·데이터 전송을 직접 구현하는 방안을 검토합니다. 이것은 문서에 근거한 구현 후보이며 아직 작성·실물 검증한 드라이버가 아닙니다.
+
+먼저 Pi의 실제 `/dev/spidev*`, `/dev/gpiochip*`, 접근 권한, GPIO 매핑과 기존 CE0 충돌 해결 설정의 호환성을 확인합니다. 장치 번호를 추측하지 않고 기존 SPI·부팅 설정을 자동 변경하지 않습니다. 외부 라이브러리 금지로 하드웨어 계층의 직접 구현량이 늘어나므로 TFT 전체 화면을 만들기 전에 최소 출력·버튼 읽기부터 검증합니다.
 
 ## 단순한 코드 구조
 
@@ -38,8 +52,8 @@ Windows의 `C:\Users\ASUS\Desktop\항공대\임베디드\Project`에서 수정·
 | 추가 파일 | 책임과 연결 방식 |
 | --- | --- |
 | `inputs.py` | 버튼 원시 상태와 시간을 받아 디바운싱 후 방향·확인·취소 명령 생성 |
-| `renderer.py` | 게임 상태와 UI 선택값을 읽어 Pillow의 240×240 이미지를 생성; 상태 변경 금지 |
-| `hardware.py` | GPIO 초기화·버튼 읽기·TFT 이미지 전송·종료 시 자원 해제 |
+| `renderer.py` | 게임 상태와 UI 선택값을 읽어 직접 작성한 240×240 RGB565 버퍼에 도형·글자를 그림; 상태 변경 금지 |
+| `hardware.py` | 표준 라이브러리와 Linux 장치 인터페이스로 GPIO·SPI·ST7789 제어; 장치 확인·최소 동작 검증 후 구현 |
 
 콘솔과 TFT는 같은 `Game`의 `start()`, `build(lane)`, `upgrade(lane)`, `repair()`, `end_turn()`을 호출합니다. UI 메뉴 위치와 연출 시간은 UI에서 관리하고, 게임 규칙에 픽셀 좌표나 GPIO 번호를 넣지 않습니다.
 
@@ -117,7 +131,7 @@ title → action → battle → action
 | 위 / 아래 / 왼쪽 / 오른쪽 / 중앙 | 17 / 22 / 27 / 23 / 4 |
 | 화면 / 회전 / SPI 속도 | ST7789, 240×240 / 180 / 24MHz |
 
-이 값은 인수인계 정보이며 이번 프로젝트에서 실물 재검증은 아직 하지 않았습니다. Pi의 기존 `~/.venvs/adafruit`를 우선 사용하고 네트워크·부팅·SPI 설정은 임의로 바꾸지 않습니다.
+이 값은 인수인계 정보이며 이번 프로젝트에서 실물 재검증은 아직 하지 않았습니다. 기존 `~/.venvs/adafruit`로 콘솔 테스트는 실행했지만, 해당 환경의 외부 패키지는 사용하지 않습니다. 네트워크·부팅·SPI 설정은 임의로 바꾸지 않습니다.
 
 ## 개발과 커밋 순서
 
@@ -125,7 +139,7 @@ title → action → battle → action
 | --- | --- | --- | --- |
 | 1 | 설계·문서·저장소 | 공개 저장소, 평가 항목, 파일 책임 정리 | `docs: define project design and submission plan` |
 | 2 | 콘솔 기반 규칙 | 설치·강화·수리·턴·승패·초기화 테스트 통과 | `feat: add console game foundation` |
-| 3 | 기본 화면 | 게임 상태를 240×240 이미지로 표시 | `feat: render battlefield and menus` |
+| 3 | 외부 라이브러리 없는 장치 접근 확인·기본 화면 | 최소 TFT 출력·버튼 읽기 검증 후 직접 작성한 버퍼로 상태 표시 | `feat: render battlefield and menus` |
 | 4 | TFT·입력 연결 | 실물에서 시작·플레이·결과·재시작 가능 | `feat: connect TFT and button controls` |
 | 5 | 이미지·연출·밸런스 | 가독성과 플레이 시간 확인 | `feat: polish visuals and game balance` |
 | 6 | 검증·제출 | 5판 연속 실행, 보고서, 영상, 링크 확인 | `docs: finalize report and demo links` |
