@@ -15,6 +15,12 @@
 | 패배 | 발전소 체력 0 |
 | 부가 기능 | 짧은 공격·피격 효과; LED는 핵심 완성 후 검토 |
 
+## 현재 개발환경과 전송
+
+Windows의 `C:\Users\ASUS\Desktop\항공대\임베디드\Project`에서 수정·테스트·commit·GitHub push를 진행합니다. Raspberry Pi의 `/home/rladnqls14/projects/tft-game`는 유선 LAN으로 Git 번들을 받아 실행하는 위치입니다. Pi의 인터넷 연결은 이 코드 전송에 필요하지 않습니다.
+
+현재 번들 전송과 Pi 실행은 검증 대기 상태입니다. 기존 네트워크·SSH·VNC·GPIO 설정을 변경하지 않습니다. 자세한 절차는 [전송 안내](TRANSFER.md)에 있습니다. 향후 Remote-SSH에서 직접 편집하는 방식으로 바꾸면 코드 수정 위치와 동기화 절차를 다시 정리합니다.
+
 ## 단순한 코드 구조
 
 처음에는 `main.py`가 명령을 읽어 `game.py`에 전달하고, `game.py`는 상태를 갱신합니다. `config.py`는 `config.json`을 읽습니다. 프레임워크, 상속 계층, 저장·불러오기, 네트워크 기능은 현재 범위에 넣지 않습니다.

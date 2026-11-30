@@ -5,6 +5,7 @@ Raspberry Pi 5와 Adafruit 1.3인치 240×240 TFT Bonnet으로 만드는 턴제 
 - 소스 코드: https://github.com/rladnqls14/last-power-station
 - 시연 영상: 촬영·YouTube 업로드 후 링크 추가 예정
 - [설계와 개발 순서](docs/DESIGN.md)
+- [유선 LAN으로 Pi에 코드 전달](docs/TRANSFER.md)
 - [결과보고서 초안](docs/REPORT.md)
 - [3~5분 시연 영상 구성](docs/DEMO.md)
 
@@ -33,6 +34,7 @@ Project/
 │   └── test_game.py    게임 규칙 검증
 └── docs/
     ├── DESIGN.md       설계·개발 단계·검증 기준
+    ├── TRANSFER.md     인터넷 없는 Pi로 코드 전달
     ├── REPORT.md       결과보고서 초안
     └── DEMO.md         시연 영상 구성
 ```
@@ -71,20 +73,13 @@ python -m unittest discover -s tests -v
 
 `--check`는 설정과 초기 상태만 확인하고 종료합니다. 콘솔에는 발전소와 가까운 칸부터 표시하며, `N`은 일반형, `A`는 중장갑형, 뒤 숫자는 남은 체력입니다.
 
-## Raspberry Pi로 가져오기 — 향후 진행
+## Raspberry Pi로 가져오기 — 유선 LAN
 
-아래 명령은 이 프로젝트를 Pi에 아직 복제하지 않았을 때 Pi의 SSH 터미널에서 실행합니다. 기존 폴더가 있으면 새로 복제하지 말고 먼저 상태를 확인합니다. 이번 준비 작업에서는 Pi에 복제하거나 실행하지 않았습니다.
+현재는 **Windows에서 코드와 GitHub를 관리하고, Pi에 Git 번들을 SCP로 전달**합니다. Pi의 인터넷이나 핫스팟 연결 없이 기존 유선 LAN을 사용합니다. 번들은 커밋된 코드와 이력을 담으며 Pi의 기존 가상환경과 시스템 설정은 포함하지 않습니다.
 
-```bash
-mkdir -p /home/rladnqls14/projects
-git clone https://github.com/rladnqls14/last-power-station.git /home/rladnqls14/projects/tft-game
-cd /home/rladnqls14/projects/tft-game
-source /home/rladnqls14/.venvs/adafruit/bin/activate
-python main.py --check
-python main.py
-```
+실제 전송·최초 복제·이후 업데이트 명령은 [유선 LAN 전송 안내](docs/TRANSFER.md)에 정리했습니다. Pi에서의 전송과 실행 성공 여부는 아직 검증이 필요합니다.
 
-현재 명령은 콘솔 버전을 실행합니다. TFT 통합 시 기존 가상환경의 라이브러리를 확인하고 실제 실행 방법을 추가합니다.
+현재 버전은 콘솔 게임입니다. TFT 통합 시 실제 화면과 버튼 검증 결과를 추가합니다.
 
 ## 변경 기록 남기기
 
