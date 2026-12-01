@@ -1,9 +1,12 @@
-"""콘솔에서 규칙을 실행하고 확인하는 개발용 진입점."""
+"""콘솔 명령으로 게임을 조작하고 선택적으로 TFT 화면을 갱신한다."""
 
 import argparse
+from contextlib import ExitStack
+import sys
 
 from config import load_config
 from game import Game
+from renderer import Renderer
 
 
 HELP = """Commands:
@@ -31,22 +34,16 @@ def show_status(game: Game) -> None:
     print("N = normal, A = armored; number = HP. Power station is to the left.")
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Last Power Station - console foundation")
-    parser.add_argument("--check", action="store_true", help="Validate config, show initial state, and exit")
-    args = parser.parse_args()
-    try:
-        game = Game(load_config())
-    except (OSError, ValueError) as error:
-        parser.error(str(error))
-    game.start()
-    print("Last Power Station - console prototype (TFT integration pending)")
-    show_status(game)
-    if args.check:
-        return 0
+def run_game(game, display=None):
+    renderer = Renderer() if display is not None else None
+    selected_lane = 0
+    message = ""
     print(HELP)
 
     while True:
+        show_status(game)
+        if display is not None:
+            display.show(renderer.draw(game, selected_lane, message))
         try:
             parts = input("\n> ").strip().lower().split()
         except (EOFError, KeyboardInterrupt):
@@ -59,27 +56,67 @@ def main() -> int:
             try:
                 lane = int(parts[1]) - 1
             except ValueError:
-                print("Use a lane number, for example: build 1")
+                message = "Use a lane number, for example: build 1"
+                print(message)
                 continue
+            if 0 <= lane < game.config["lanes"]:
+                selected_lane = lane
             action = game.build if command == "build" else game.upgrade
-            print(action(lane))
+            message = action(lane)
+            print(message)
         elif len(parts) != 1:
-            print("Invalid command. Type help.")
-            continue
+            message = "Invalid command. Type help."
+            print(message)
         elif command == "repair":
-            print(game.repair())
+            message = game.repair()
+            print(message)
         elif command == "end":
-            print("\n".join(game.end_turn()))
+            events = game.end_turn()
+            message = events[-1] if events else "Turn complete."
+            print("\n".join(events))
         elif command == "new":
             game.start()
+            selected_lane = 0
+            message = "New game."
         elif command == "help":
             print(HELP)
         elif command == "quit":
             return 0
         elif command != "status":
-            print("Unknown command. Type help.")
-            continue
+            message = "Unknown command. Type help."
+            print(message)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Last Power Station")
+    parser.add_argument("--check", action="store_true", help="Validate config and show initial state without hardware")
+    parser.add_argument("--tft", action="store_true", help="Draw game state on the TFT; commands are still entered in the terminal")
+    parser.add_argument("--bgr", action="store_true", help="Use alternate panel red/blue order with --tft")
+    parser.add_argument("--rotation", type=int, choices=(0, 180), default=180)
+    args = parser.parse_args()
+    try:
+        game = Game(load_config())
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    game.start()
+    if args.check:
         show_status(game)
+        return 0
+
+    try:
+        with ExitStack() as resources:
+            display = None
+            if args.tft:
+                from hardware import Hardware
+                display = resources.enter_context(Hardware(rotation=args.rotation, bgr=args.bgr))
+                print("TFT game view. Enter commands in this terminal; physical buttons are not connected yet.")
+            return run_game(game, display)
+    except KeyboardInterrupt:
+        print("\nGoodbye.")
+        return 0
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"Game failed: {error}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
