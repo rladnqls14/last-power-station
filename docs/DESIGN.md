@@ -19,7 +19,7 @@
 
 Windows의 `C:\Users\ASUS\Desktop\항공대\임베디드\Project`에서 수정·테스트·commit·GitHub push를 진행합니다. Raspberry Pi의 `/home/rladnqls14/projects/tft-game`는 유선 LAN으로 Git 번들을 받아 실행하는 위치입니다. Pi의 인터넷 연결은 이 코드 전송에 필요하지 않습니다.
 
-사용자 제공 결과로 번들 SCP 전송 성공과 Pi Python 3.13.5의 테스트 21개 통과를 확인했습니다. 콘솔 전체 플레이와 TFT·버튼 연결은 아직 검증하지 않았습니다. 기존 네트워크·SSH·VNC·GPIO 설정을 변경하지 않습니다. 자세한 절차는 [전송 안내](TRANSFER.md)에 있습니다. 향후 Remote-SSH에서 직접 편집하는 방식으로 바꾸면 코드 수정 위치와 동기화 절차를 다시 정리합니다.
+사용자 제공 결과로 번들 SCP 전송 성공과 Pi Python 3.13.5의 테스트 21개 통과를 확인했습니다. SPI 모드 수정 후 실제 TFT 화면 표시는 사용자 보고로 확인했습니다. 콘솔 전체 플레이와 색상·방향·버튼 입력은 별도 검증 대상입니다. 기존 네트워크·SSH·VNC·GPIO 설정을 변경하지 않습니다. 자세한 절차는 [전송 안내](TRANSFER.md)에 있습니다. 향후 Remote-SSH에서 직접 편집하는 방식으로 바꾸면 코드 수정 위치와 동기화 절차를 다시 정리합니다.
 
 ## 의존성 제한과 하드웨어 계획
 
@@ -31,9 +31,9 @@ Windows의 `C:\Users\ASUS\Desktop\항공대\임베디드\Project`에서 수정·
 
 화면은 `bytearray` 기반 RGB565 버퍼에 도형과 간단한 비트맵 글자를 직접 그리는 방향으로 준비합니다. 외부 이미지 디코더·폰트 렌더러에 의존하지 않는 형식부터 사용하며 한글 전체 출력은 구현 범위와 가독성을 확인한 뒤 결정합니다.
 
-Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html)와 [GPIO character device API](https://docs.kernel.org/userspace-api/gpio/chardev.html)를 제공합니다. Python의 `os`, `fcntl`, `struct` 등으로 이 인터페이스를 호출하고 ST7789 초기화·데이터 전송을 직접 구현하는 방안을 검토합니다. 이 인터페이스를 직접 호출하는 첫 출력용 `hardware.py`와 `test_display.py`를 작성하고 모의 검증했습니다. 실물 출력은 아직 검증하지 않았습니다.
+Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html)와 [GPIO character device API](https://docs.kernel.org/userspace-api/gpio/chardev.html)를 제공합니다. Python의 `os`, `fcntl`, `struct` 등으로 이 인터페이스를 호출하고 ST7789 초기화·데이터 전송을 직접 구현하는 방안을 검토합니다. 이 인터페이스를 직접 호출하는 첫 출력용 `hardware.py`와 `test_display.py`를 작성하고 모의 검증했습니다. SPI 모드 수정 후 사용자에게서 실제 화면이 보인다는 결과를 받았습니다. 상세 색상·방향·화면 잘림 여부는 아직 확인하지 않았습니다.
 
-사용자 제공 출력으로 `/dev/spidev0.0`, `/dev/gpiochip0`과 `gpiochip4 -> gpiochip0` 별칭, 사용자 `spi`·`gpio` 그룹, 기존 `spi0-0cs` 설정을 확인했습니다. 첫 출력 코드는 RP1 라벨·GPIO8/25/24/26의 이름과 점유 상태를 실행 시 검사합니다. 확인 결과가 다르면 강제 제어하지 않고 중단합니다. Pi에서 모의 테스트 30개는 통과했지만 실제 SPI 초기화의 `SPI_NO_CS` 요청이 EINVAL로 거절됐습니다. 해당 플래그를 제거해 기본 모드 0과 수동 GPIO CS를 사용하도록 수정했습니다. 기존 SPI·부팅 설정은 변경하지 않으며, 수정 후 RGB 색상 출력을 재검증해야 합니다. 절차와 구현 근거는 [첫 출력 안내](DISPLAY.md)에 있습니다.
+사용자 제공 출력으로 `/dev/spidev0.0`, `/dev/gpiochip0`과 `gpiochip4 -> gpiochip0` 별칭, 사용자 `spi`·`gpio` 그룹, 기존 `spi0-0cs` 설정을 확인했습니다. 첫 출력 코드는 RP1 라벨·GPIO8/25/24/26의 이름과 점유 상태를 실행 시 검사합니다. 확인 결과가 다르면 강제 제어하지 않고 중단합니다. Pi에서 모의 테스트 30개는 통과했지만 실제 SPI 초기화의 `SPI_NO_CS` 요청이 EINVAL로 거절됐습니다. 해당 플래그를 제거해 기본 모드 0과 수동 GPIO CS를 사용하도록 수정했습니다. 수정본 실행 안내 후 사용자가 TFT 화면 표시 성공을 보고했습니다. 기존 SPI·부팅 설정은 변경하지 않았으며 색상·방향·잘림 여부는 추가 확인합니다. 절차와 구현 근거는 [첫 출력 안내](DISPLAY.md)에 있습니다.
 
 ## 단순한 코드 구조
 
@@ -46,7 +46,7 @@ Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html
 | `config.py` | 실행 위치와 무관한 설정 로딩, 설정 오류 확인 |
 | `config.json` | 모든 밸런스 수치와 출현표 |
 | `tests/test_game.py` | 규칙의 경계 사례 검증 |
-| `hardware.py` / `test_display.py` | SPI·GPIO 직접 제어와 첫 색상 출력; 실물 검증 대기 |
+| `hardware.py` / `test_display.py` | SPI·GPIO 직접 제어; 수정 후 실제 TFT 화면 표시를 사용자 보고로 확인 |
 | `tests/test_hardware.py` | 모의 커널 응답으로 데이터·정리·실패 경로 검증 |
 
 하드웨어 연결 단계에만 다음 파일을 추가합니다.
@@ -133,7 +133,7 @@ title → action → battle → action
 | 위 / 아래 / 왼쪽 / 오른쪽 / 중앙 | 17 / 22 / 27 / 23 / 4 |
 | 화면 / 행 오프셋 / 회전 / SPI 속도 | ST7789, 240×240 / 80 / 180 / 24MHz |
 
-이 값은 인수인계 정보이며 이번 프로젝트에서 실물 재검증은 아직 하지 않았습니다. 기존 `~/.venvs/adafruit`로 콘솔 테스트는 실행했지만, 해당 환경의 외부 패키지는 사용하지 않습니다. 네트워크·부팅·SPI 설정은 임의로 바꾸지 않습니다.
+이 값은 인수인계 정보이며 SPI 모드 수정 후 첫 화면 표시는 사용자 보고로 확인했습니다. 개별 색상·회전·입력 기능의 상세 검증은 별도로 진행합니다. 기존 `~/.venvs/adafruit`로 콘솔 테스트는 실행했지만, 해당 환경의 외부 패키지는 사용하지 않습니다. 네트워크·부팅·SPI 설정은 임의로 바꾸지 않습니다.
 
 ## 개발과 커밋 순서
 
