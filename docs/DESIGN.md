@@ -31,9 +31,9 @@ Windows의 `C:\Users\ASUS\Desktop\항공대\임베디드\Project`에서 수정·
 
 화면은 `bytearray` 기반 RGB565 버퍼에 도형과 간단한 비트맵 글자를 직접 그리는 방향으로 준비합니다. 외부 이미지 디코더·폰트 렌더러에 의존하지 않는 형식부터 사용하며 한글 전체 출력은 구현 범위와 가독성을 확인한 뒤 결정합니다.
 
-Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html)와 [GPIO character device API](https://docs.kernel.org/userspace-api/gpio/chardev.html)를 제공합니다. Python의 `os`, `fcntl`, `struct` 등으로 이 인터페이스를 호출하고 ST7789 초기화·데이터 전송을 직접 구현하는 방안을 검토합니다. 이것은 문서에 근거한 구현 후보이며 아직 작성·실물 검증한 드라이버가 아닙니다.
+Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html)와 [GPIO character device API](https://docs.kernel.org/userspace-api/gpio/chardev.html)를 제공합니다. Python의 `os`, `fcntl`, `struct` 등으로 이 인터페이스를 호출하고 ST7789 초기화·데이터 전송을 직접 구현하는 방안을 검토합니다. 이 인터페이스를 직접 호출하는 첫 출력용 `hardware.py`와 `test_display.py`를 작성하고 모의 검증했습니다. 실물 출력은 아직 검증하지 않았습니다.
 
-먼저 Pi의 실제 `/dev/spidev*`, `/dev/gpiochip*`, 접근 권한, GPIO 매핑과 기존 CE0 충돌 해결 설정의 호환성을 확인합니다. 장치 번호를 추측하지 않고 기존 SPI·부팅 설정을 자동 변경하지 않습니다. 외부 라이브러리 금지로 하드웨어 계층의 직접 구현량이 늘어나므로 TFT 전체 화면을 만들기 전에 최소 출력·버튼 읽기부터 검증합니다.
+사용자 제공 출력으로 `/dev/spidev0.0`, `/dev/gpiochip0`과 `gpiochip4 -> gpiochip0` 별칭, 사용자 `spi`·`gpio` 그룹, 기존 `spi0-0cs` 설정을 확인했습니다. 첫 출력 코드는 RP1 라벨·GPIO8/25/24/26의 이름과 점유 상태를 실행 시 검사합니다. 확인 결과가 다르면 강제 제어하지 않고 중단합니다. 기존 SPI·부팅 설정은 자동 변경하지 않으며, RGB 색상 출력부터 실물 검증합니다. 절차와 구현 근거는 [첫 출력 안내](DISPLAY.md)에 있습니다.
 
 ## 단순한 코드 구조
 
@@ -46,6 +46,8 @@ Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html
 | `config.py` | 실행 위치와 무관한 설정 로딩, 설정 오류 확인 |
 | `config.json` | 모든 밸런스 수치와 출현표 |
 | `tests/test_game.py` | 규칙의 경계 사례 검증 |
+| `hardware.py` / `test_display.py` | SPI·GPIO 직접 제어와 첫 색상 출력; 실물 검증 대기 |
+| `tests/test_hardware.py` | 모의 커널 응답으로 데이터·정리·실패 경로 검증 |
 
 하드웨어 연결 단계에만 다음 파일을 추가합니다.
 
@@ -53,7 +55,7 @@ Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html
 | --- | --- |
 | `inputs.py` | 버튼 원시 상태와 시간을 받아 디바운싱 후 방향·확인·취소 명령 생성 |
 | `renderer.py` | 게임 상태와 UI 선택값을 읽어 직접 작성한 240×240 RGB565 버퍼에 도형·글자를 그림; 상태 변경 금지 |
-| `hardware.py` | 표준 라이브러리와 Linux 장치 인터페이스로 GPIO·SPI·ST7789 제어; 장치 확인·최소 동작 검증 후 구현 |
+| `hardware.py` 확장 | 현재 첫 출력 기능에 조이스틱·버튼 읽기를 추가하고 실제 장치에서 검증 |
 
 콘솔과 TFT는 같은 `Game`의 `start()`, `build(lane)`, `upgrade(lane)`, `repair()`, `end_turn()`을 호출합니다. UI 메뉴 위치와 연출 시간은 UI에서 관리하고, 게임 규칙에 픽셀 좌표나 GPIO 번호를 넣지 않습니다.
 
@@ -129,7 +131,7 @@ title → action → battle → action
 | SPI CS / DC / Reset / Backlight | CE0 / 25 / 24 / 26 |
 | A / B | 5 / 6 |
 | 위 / 아래 / 왼쪽 / 오른쪽 / 중앙 | 17 / 22 / 27 / 23 / 4 |
-| 화면 / 회전 / SPI 속도 | ST7789, 240×240 / 180 / 24MHz |
+| 화면 / 행 오프셋 / 회전 / SPI 속도 | ST7789, 240×240 / 80 / 180 / 24MHz |
 
 이 값은 인수인계 정보이며 이번 프로젝트에서 실물 재검증은 아직 하지 않았습니다. 기존 `~/.venvs/adafruit`로 콘솔 테스트는 실행했지만, 해당 환경의 외부 패키지는 사용하지 않습니다. 네트워크·부팅·SPI 설정은 임의로 바꾸지 않습니다.
 

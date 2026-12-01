@@ -1,0 +1,167 @@
+"""실물 대신 커널 응답을 모사하여 전송·자원 정리와 실패 경로를 검증한다."""
+
+import errno
+import struct
+import unittest
+from unittest.mock import patch
+
+import hardware as hw
+from test_display import make_pattern
+
+
+class FakeKernel:
+    def __init__(self):
+        self.label = b"pinctrl-rp1"
+        self.busy_pin = None
+        self.values = 0
+        self.transfers = []
+        self.requests = []
+        self.spi_writes = []
+
+    def open(self, path, flags):
+        return 10 if "gpiochip" in path else 30
+
+    def ioctl(self, fd, request, data):
+        if request == hw.GPIO_CHIP_INFO:
+            data[:] = struct.pack("=32s32sI", b"gpiochip0", self.label, 54)
+        elif request == hw.GPIO_LINE_INFO:
+            pin = struct.unpack_from("=I", data, 64)[0]
+            name = f"GPIO{pin}".encode()
+            data[:32] = name.ljust(32, b"\0")
+            struct.pack_into("=Q", data, 72, int(pin == self.busy_pin))
+        elif request == hw.GPIO_REQUEST_LINES:
+            self.requests.append(bytes(data))
+            self.values = struct.unpack_from("=Q", data, 328)[0]
+            struct.pack_into("=i", data, 588, 20)
+        elif request == hw.GPIO_SET_VALUES:
+            bits, mask = struct.unpack("=QQ", data)
+            self.values = (self.values & ~mask) | (bits & mask)
+        elif request in (0x80046B05, 0x80016B02, 0x80016B03, hw.SPI_READ_SPEED):
+            old = {0x80046B05: 0, 0x80016B02: 0, 0x80016B03: 8, hw.SPI_READ_SPEED: 500_000}[request]
+            data[:] = old.to_bytes(len(data), "little")
+        else:
+            self.spi_writes.append((request, bytes(data)))
+        return 0
+
+    def write(self, fd, data):
+        if self.values & (1 << hw.CS):
+            raise AssertionError("SPI write while CS is high")
+        self.transfers.append((bool(self.values & (1 << hw.DC)), bytes(data)))
+        return len(data)
+
+
+class HardwareTests(unittest.TestCase):
+    def setUp(self):
+        self.kernel = FakeKernel()
+        self.patch(hw.sys, "platform", "linux")
+        self.patch(hw, "_ioctl", side_effect=self.kernel.ioctl)
+        self.patch(hw.os, "open", side_effect=self.kernel.open)
+        self.closed = self.patch(hw.os, "close")
+        self.write = self.patch(hw.os, "write", side_effect=self.kernel.write)
+        self.patch(hw, "sleep")
+
+    def patch(self, target, name, *args, **kwargs):
+        patcher = patch.object(target, name, *args, **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def open_display(self, **options):
+        display = hw.Hardware(**options)
+        self.addCleanup(display.close)
+        return display
+
+    def test_output_request_layout_and_initial_values(self):
+        self.open_display()
+        request = self.kernel.requests[0]
+        self.assertEqual(len(request), 592)
+        self.assertEqual(struct.unpack_from("=4I", request), hw.PINS)
+        self.assertEqual(struct.unpack_from("=QI", request, 288), (8, 1))
+        self.assertEqual(struct.unpack_from("=IIQQ", request, 320), (2, 0, 5, 15))
+        self.assertEqual(struct.unpack_from("=I", request, 560)[0], 4)
+
+    def test_unknown_chip_stops_before_requesting_outputs(self):
+        self.kernel.label = b"unrelated-controller"
+        with self.assertRaisesRegex(RuntimeError, "RP1"):
+            hw.Hardware()
+        self.assertEqual(self.kernel.requests, [])
+        self.closed.assert_called_once_with(10)
+
+    def test_busy_pin_stops_without_claiming_pins(self):
+        self.kernel.busy_pin = 8
+        with self.assertRaisesRegex(RuntimeError, "GPIO8 is already used"):
+            hw.Hardware()
+        self.assertEqual(self.kernel.requests, [])
+
+    def test_rotated_frame_keeps_pixel_byte_order_and_window(self):
+        display = self.open_display()
+        frame = bytearray(hw.FRAME_BYTES)
+        frame[:4] = b"\xf8\x00\x07\xe0"
+        frame[-2:] = b"\x00\x1f"
+        self.kernel.transfers.clear()
+        display.show(frame)
+        records = self.kernel.transfers
+        self.assertEqual(records[:5], [
+            (False, b"\x2a"), (True, b"\x00\x00\x00\xef"),
+            (False, b"\x2b"), (True, b"\x00\x50\x01\x3f"), (False, b"\x2c")])
+        sent = b"".join(data for dc, data in records[5:])
+        self.assertEqual((sent[:2], sent[-4:]), (b"\x00\x1f", b"\x07\xe0\xf8\x00"))
+        self.assertEqual(len(sent), hw.FRAME_BYTES)
+        self.assertTrue(all(len(data) <= 4096 for dc, data in records))
+
+    def test_partial_writes_continue_and_zero_write_releases_cs(self):
+        display = self.open_display(rotation=0)
+        accepted = []
+
+        def partial_write(fd, data):
+            accepted.append(bytes(data[:2]))
+            return min(2, len(data))
+
+        self.write.side_effect = partial_write
+        display._write(b"abcdef")
+        self.assertEqual(b"".join(accepted), b"abcdef")
+        self.write.side_effect = lambda fd, data: 0
+        with self.assertRaises(OSError):
+            display._command(0x29)
+        self.assertTrue(self.kernel.values & (1 << hw.CS))
+
+    def test_write_failure_and_close_release_resources_and_restore_spi(self):
+        display = self.open_display()
+        self.write.side_effect = OSError(errno.EIO, "simulated SPI failure")
+        with self.assertRaises(OSError):
+            display.show(bytes(hw.FRAME_BYTES))
+        self.assertTrue(self.kernel.values & (1 << hw.CS))
+        display.close()
+        self.assertFalse(self.kernel.values & (1 << hw.BACKLIGHT))
+        self.assertEqual([call.args[0] for call in self.closed.call_args_list], [30, 20, 10])
+        self.assertEqual(self.kernel.spi_writes[-1], (0x40046B05, struct.pack("=I", 0)))
+        with self.assertRaises(RuntimeError):
+            display.show(bytes(hw.FRAME_BYTES))
+        display.close()
+        self.assertEqual(self.closed.call_count, 3)
+
+    def test_initialization_failure_releases_output_request(self):
+        self.write.side_effect = OSError(errno.EIO, "simulated init failure")
+        with self.assertRaises(OSError):
+            hw.Hardware()
+        self.assertEqual([call.args[0] for call in self.closed.call_args_list], [30, 20, 10])
+        self.assertFalse(self.kernel.values & (1 << hw.BACKLIGHT))
+
+    def test_bad_frame_does_not_send_any_spi_data(self):
+        display = self.open_display()
+        self.kernel.transfers.clear()
+        with self.assertRaises(ValueError):
+            display.show(b"bad")
+        self.assertEqual(self.kernel.transfers, [])
+
+
+class PatternTests(unittest.TestCase):
+    def test_pattern_size_marker_and_color_bars(self):
+        frame = make_pattern()
+        self.assertEqual(len(frame), hw.FRAME_BYTES)
+        self.assertEqual(frame[:2], b"\xff\xff")
+        row = frame[20 * 480:21 * 480]
+        self.assertEqual(row, b"\xf8\x00" * 80 + b"\x07\xe0" * 80 + b"\x00\x1f" * 80)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,81 @@
+# TFT 첫 출력 테스트
+
+## 현재 검증 상태
+
+- 사용자 제공 장치 정보: `/dev/spidev0.0`, `/dev/gpiochip0`, `/dev/gpiochip4 -> gpiochip0`.
+- 사용자 그룹에 `spi`, `gpio`가 포함되어 있다. 장치 파일 권한은 해당 그룹의 읽기·쓰기를 허용한다.
+- 기존 부팅 설정: `dtparam=spi=on`, `dtoverlay=spi0-0cs`. 이번 구현에서는 이 파일을 변경하지 않는다.
+- 기존 실습의 화면 설정: 240×240, 행 오프셋 80, 회전 180도, SPI 24MHz.
+- Windows 모의 검증: 게임 규칙 21개 + 화면·드라이버 9개, 총 30개 통과.
+- 실제 GPIO 칩 라벨·핀 이름·점유 상태는 실행 시 확인한다. 실제 TFT 출력과 버튼 동작은 아직 미검증이다.
+
+## 구현 범위
+
+`hardware.py`는 Python 표준 라이브러리의 `os`, `struct`, `fcntl`을 사용해 Linux GPIO v2와 SPI 장치에 직접 요청한다. 외부 GPIO·SPI·Adafruit·Pillow 패키지는 사용하지 않는다. 외부 라이브러리 소스도 포함하지 않는다.
+
+RP1 칩과 GPIO8/25/24/26의 이름을 검사한 후 CS·DC·Reset·Backlight 출력을 확보한다. 칩·핀 매핑이 다르거나 다른 프로그램이 사용 중이면 강제 해제하지 않고 오류로 중단한다. SPI는 수동 CS를 사용하고 픽셀 데이터를 최대 4096바이트 단위로 보낸다. 종료와 초기화 오류 시 장치 핸들을 닫고 백라이트를 끄며 저장한 SPI 설정을 복구한다.
+
+현재는 화면 출력만 구현했다. `read_buttons()`나 게임 화면 렌더링·메뉴 조작은 아직 구현하지 않았다.
+
+## Windows에서 장치 없는 검사
+
+```powershell
+cd 'C:\Users\ASUS\Desktop\항공대\임베디드\Project'
+python test_display.py --dry-run
+python -m unittest discover -s tests -v
+```
+
+`--dry-run`은 115200바이트의 색상 패턴만 생성한다. SPI·GPIO를 열지 않는다. 자동 테스트도 실제 장치 대신 커널 응답을 모사하므로 실물 출력 성공을 증명하지 않는다.
+
+## Pi로 코드 전달
+
+기존 유선 LAN과 [전송 안내](TRANSFER.md)의 Git 번들 방식을 사용한다. Windows에서 최신 번들을 만든 뒤 새 Windows PowerShell에서 전송한다.
+
+```powershell
+wsl --exec scp '/mnt/c/Users/ASUS/Desktop/항공대/임베디드/Project/output/transfer/tft-game.bundle' rladnqls14@192.168.100.2:/home/rladnqls14/tft-game.bundle
+```
+
+전송 성공 후 Pi SSH 터미널에서 상태를 확인한다. Pi에서 수정한 파일이 있다면 덮어쓰지 않고 먼저 보존·검토한다.
+
+```bash
+cd /home/rladnqls14/projects/tft-game
+git status --short --branch
+```
+
+변경 파일이 없으면 다음 명령을 한 줄씩 실행한다. 어느 단계든 오류가 나오면 그 출력부터 확인한다.
+
+```bash
+git fetch /home/rladnqls14/tft-game.bundle main
+git merge --ff-only FETCH_HEAD
+source /home/rladnqls14/.venvs/adafruit/bin/activate
+python -m unittest discover -s tests -v
+python test_display.py
+```
+
+기존 가상환경의 Python을 사용하지만 외부 패키지는 import하지 않는다. `sudo`, 인터넷 연결, 패키지 설치는 이 테스트 절차에 필요하지 않다.
+
+## 실제 화면에서 확인할 것
+
+다른 TFT·GPIO 예제를 종료한 상태에서 실행한다. 정상 동작의 목표는 다음과 같다.
+
+1. TFT가 빨강 → 초록 → 파랑으로 각각 약 1초씩 바뀐다.
+2. 마지막에는 세로 색상 막대와 흰 모서리 표시가 유지된다.
+3. 터미널에 GPIO 정보와 `Showing RED`, `Showing GREEN`, `Showing BLUE`가 출력된다.
+4. `Ctrl+C`로 종료하면 백라이트가 꺼진다.
+
+출력은 보드의 작은 TFT에서 확인한다. VNC 데스크톱에 별도 게임 창이 열리는 방식이 아니다. 터미널의 전송 성공 문구만으로 실제 패널 출력까지 성공했다고 판단하지 않는다.
+
+빨강과 파랑만 바뀌어 보이면 프로그램을 종료한 뒤 다음 옵션으로 패널 색 순서를 확인할 수 있다.
+
+```bash
+python test_display.py --bgr
+```
+
+회전은 기본값 180도이며 `--rotation 0`도 지원한다. 화면이 꺼져 있거나 잘리거나 칩 검사 오류가 나오면 실제 현상과 터미널 출력을 기록한다. 부팅·네트워크·GPIO 설정이나 권한을 임의로 바꾸지 않는다.
+
+## 구현 근거
+
+- [Linux GPIO character device API](https://docs.kernel.org/userspace-api/gpio/chardev.html): GPIO v2 요청과 구조체 정의.
+- [Linux SPI userspace API](https://docs.kernel.org/spi/spidev.html): 장치 설정과 전송 API.
+- [ST7789 데이터시트](https://cdn-learn.adafruit.com/assets/assets/000/092/512/original/ST7789.pdf): reset, sleep out, RGB565, 주소 창, 메모리 쓰기 명령.
+- [교수님 실습의 Joystick.py](https://github.com/Shinsungjun/TA-ESW/blob/main/2.Basic2/py_code/Joystick.py): 기존에 동작한 핀 번호·오프셋·회전·속도 설정만 확인했다. 해당 파일이나 드라이버 코드는 복사·import하지 않았다.

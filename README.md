@@ -6,6 +6,7 @@ Raspberry Pi 5와 Adafruit 1.3인치 240×240 TFT Bonnet으로 만드는 턴제 
 - 시연 영상: 촬영·YouTube 업로드 후 링크 추가 예정
 - [설계와 개발 순서](docs/DESIGN.md)
 - [유선 LAN으로 Pi에 코드 전달](docs/TRANSFER.md)
+- [TFT 첫 출력 테스트](docs/DISPLAY.md)
 - [결과보고서 초안](docs/REPORT.md)
 - [3~5분 시연 영상 구성](docs/DEMO.md)
 
@@ -15,8 +16,9 @@ Raspberry Pi 5와 Adafruit 1.3인치 240×240 TFT Bonnet으로 만드는 턴제 
 | --- | --- |
 | 완료 | 설계·공개 저장소·결과보고서 초안·시연 영상 구성 |
 | 완료 | 콘솔에서 설치·강화·수리·턴 처리·승패·재시작 |
-| 완료 | Windows Python 3.12.10에서 테스트 21개 통과; 사용자 제공 Pi Python 3.13.5 실행 결과도 21개 통과 |
-| 미완료 | TFT 화면, 조이스틱·버튼 입력, 이미지·연출 |
+| 완료 | Windows Python 3.12.10에서 테스트 30개 통과(게임 21개 + 모의 하드웨어·패턴 9개); 이전 Pi 게임 테스트는 사용자 제공 결과로 21개 통과 |
+| 구현·모의 검증 완료 | 외부 라이브러리 없는 TFT 첫 출력 드라이버와 색상 테스트; 실물 출력은 검증 대기 |
+| 미완료 | 게임 화면, 조이스틱·버튼 입력, 이미지·연출 |
 | 검증 필요 | 외부 라이브러리 없는 하드웨어 연결, TFT 가독성, 게임 난이도와 시간, 5판 연속 플레이 |
 | 미완료 | 최종 결과보고서·영상 촬영·YouTube 업로드·LXP 제출 |
 
@@ -27,27 +29,31 @@ Raspberry Pi 5와 Adafruit 1.3인치 240×240 TFT Bonnet으로 만드는 턴제 
 ```text
 Project/
 ├── main.py             실행과 콘솔 조작
+├── hardware.py         표준 라이브러리로 SPI·GPIO·TFT 제어
+├── test_display.py     첫 TFT 출력용 색상 테스트
 ├── game.py             게임 상태·행동·턴 처리
 ├── config.py           설정 파일 읽기와 기본 검증
 ├── config.json         능력치·비용·12턴 출현표
 ├── tests/
-│   └── test_game.py    게임 규칙 검증
+│   ├── test_game.py    게임 규칙 검증
+│   └── test_hardware.py 모의 장치 전송·정리·오류 검증
 └── docs/
     ├── DESIGN.md       설계·개발 단계·검증 기준
+    ├── DISPLAY.md      TFT 첫 출력 테스트
     ├── TRANSFER.md     인터넷 없는 Pi로 코드 전달
     ├── REPORT.md       결과보고서 초안
     └── DEMO.md         시연 영상 구성
 ```
 
-화면과 하드웨어를 연결할 때 `renderer.py`, `inputs.py`, `hardware.py`를 추가합니다. 게임 규칙은 TFT나 GPIO에 의존하지 않습니다.
+첫 출력용 `hardware.py`를 추가했습니다. 게임 화면과 조작을 연결할 때 `renderer.py`, `inputs.py`를 추가합니다. 게임 규칙은 TFT나 GPIO에 의존하지 않습니다.
 
 ## 외부 라이브러리 사용 금지
 
 사용자 요청에 따라 Python 표준 라이브러리와 프로젝트에서 직접 작성한 모듈만 사용합니다. 이미 설치된 패키지도 예외가 아닙니다. Pillow, NumPy, Adafruit/Blinka, Python GPIO·SPI 패키지와 게임 엔진은 사용하지 않습니다. 외부 라이브러리를 프로젝트에 복사하거나 다른 프로그램을 통해 간접 호출하는 방식도 사용하지 않습니다.
 
-현재 코드의 import는 표준 라이브러리(`argparse`, `json`, `pathlib`, `copy`, `dataclasses`, `unittest`)와 자체 모듈(`config`, `game`)뿐입니다. 기존 시스템의 패키지는 제거하지 않고 보존합니다.
+현재 코드의 import는 Python 표준 라이브러리와 자체 모듈뿐입니다. 하드웨어 파일의 `fcntl`도 Linux에서 기본 제공하는 표준 모듈입니다. 기존 시스템의 패키지는 제거하지 않고 보존합니다.
 
-TFT 화면은 직접 작성할 화면 버퍼·도형·간단한 글자 그리기로 설계합니다. 하드웨어 연결은 Linux의 SPI·GPIO 인터페이스를 표준 라이브러리로 호출하는 방안을 검토하며, 실제 Pi의 장치와 권한 확인 전까지 동작을 확정하지 않습니다. 자세한 내용은 [설계](docs/DESIGN.md)에 있습니다.
+TFT 화면은 직접 작성할 화면 버퍼·도형·간단한 글자 그리기로 설계합니다. 첫 출력 코드는 Linux SPI·GPIO 인터페이스를 표준 라이브러리로 직접 호출합니다. 사용자 제공 결과로 장치 파일과 그룹 권한을 확인했으며, 실제 칩·핀 점유 확인과 화면 출력은 실행으로 검증해야 합니다. 자세한 내용은 [첫 출력 안내](docs/DISPLAY.md)에 있습니다.
 
 ## 실행 — Windows PowerShell
 
@@ -77,6 +83,7 @@ quit
 ```powershell
 python main.py --check
 python -m unittest discover -s tests -v
+python test_display.py --dry-run
 ```
 
 `--check`는 설정과 초기 상태만 확인하고 종료합니다. 콘솔에는 발전소와 가까운 칸부터 표시하며, `N`은 일반형, `A`는 중장갑형, 뒤 숫자는 남은 체력입니다.
