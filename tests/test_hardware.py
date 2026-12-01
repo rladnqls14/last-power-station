@@ -118,6 +118,30 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(len(sent), hw.FRAME_BYTES)
         self.assertTrue(all(len(data) <= 4096 for dc, data in records))
 
+    def test_panel_address_mapping_covers_all_visible_rows(self):
+        for rotation in (0, 180):
+            for bgr in (False, True):
+                with self.subTest(rotation=rotation, bgr=bgr):
+                    self.kernel.transfers.clear()
+                    with hw.Hardware(rotation=rotation, bgr=bgr) as display:
+                        commands = []
+                        for dc, data in self.kernel.transfers:
+                            if not dc:
+                                commands.append((data[0], bytearray()))
+                            else:
+                                commands[-1][1].extend(data)
+                        registers = dict(commands)
+                        mode = registers[0x36][0]
+                        first, last = struct.unpack(">HH", registers[0x2B])
+                        # Bonnet의 가시 영역은 320행 RAM의 물리 행 0~239다.
+                        rows = {319 - y if mode & 0x80 else y
+                                for y in range(first, last + 1)}
+                        self.assertEqual(rows, set(range(240)))
+                        self.assertEqual(mode & 0xE0, 0xC0)
+                        self.assertEqual(bool(mode & 0x08), bgr)
+                        self.assertEqual(len(registers[0x2C]), hw.FRAME_BYTES)
+                        self.assertEqual(registers[0x2C], bytes(hw.FRAME_BYTES))
+
     def test_partial_writes_continue_and_zero_write_releases_cs(self):
         display = self.open_display(rotation=0)
         accepted = []

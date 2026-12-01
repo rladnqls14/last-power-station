@@ -146,7 +146,8 @@ class Hardware:
         self._command(0x11)
         sleep(0.12)
         self._command(0x3A, b"\x55")
-        self._command(0x36, bytes([0x08 if self.bgr else 0x00]))
+        # Bonnet의 행 오프셋 80은 MY/MX 반전과 함께 사용한다.
+        self._command(0x36, bytes([0xC0 | (0x08 if self.bgr else 0x00)]))
         self._command(0x21)
         self._command(0x13)
         sleep(0.01)
