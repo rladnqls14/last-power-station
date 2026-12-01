@@ -2,8 +2,9 @@
 
 import errno
 import struct
+import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import hardware as hw
 from test_display import make_pattern
@@ -40,6 +41,8 @@ class FakeKernel:
             old = {0x80046B05: 0, 0x80016B02: 0, 0x80016B03: 8, hw.SPI_READ_SPEED: 500_000}[request]
             data[:] = old.to_bytes(len(data), "little")
         else:
+            if request == 0x40046B05 and struct.unpack("=I", data)[0] & ~0x23:
+                raise OSError(errno.EINVAL, "SPI mode flags are not supported")
             self.spi_writes.append((request, bytes(data)))
         return 0
 
@@ -78,6 +81,13 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("=QI", request, 288), (8, 1))
         self.assertEqual(struct.unpack_from("=IIQQ", request, 320), (2, 0, 5, 15))
         self.assertEqual(struct.unpack_from("=I", request, 560)[0], 4)
+
+    def test_initializes_when_controller_rejects_spi_no_cs(self):
+        with self.assertRaises(OSError) as rejected:
+            self.kernel.ioctl(30, 0x40046B05, struct.pack("=I", 0x40))
+        self.assertEqual(rejected.exception.errno, errno.EINVAL)
+        self.open_display()
+        self.assertIn((0x40046B05, struct.pack("=I", 0)), self.kernel.spi_writes)
 
     def test_unknown_chip_stops_before_requesting_outputs(self):
         self.kernel.label = b"unrelated-controller"
@@ -152,6 +162,17 @@ class HardwareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             display.show(b"bad")
         self.assertEqual(self.kernel.transfers, [])
+
+
+class IoctlTests(unittest.TestCase):
+    def test_failed_ioctl_reports_request_and_preserves_errno(self):
+        fake_fcntl = Mock()
+        fake_fcntl.ioctl.side_effect = OSError(errno.EINVAL, "Invalid argument")
+        with patch.dict(sys.modules, {"fcntl": fake_fcntl}):
+            with self.assertRaises(OSError) as failed:
+                hw._ioctl(30, 0x40046B05, b"\x40\0\0\0")
+        self.assertEqual(failed.exception.errno, errno.EINVAL)
+        self.assertIn("0x40046B05", str(failed.exception))
 
 
 class PatternTests(unittest.TestCase):

@@ -6,16 +6,24 @@
 - 사용자 그룹에 `spi`, `gpio`가 포함되어 있다. 장치 파일 권한은 해당 그룹의 읽기·쓰기를 허용한다.
 - 기존 부팅 설정: `dtparam=spi=on`, `dtoverlay=spi0-0cs`. 이번 구현에서는 이 파일을 변경하지 않는다.
 - 기존 실습의 화면 설정: 240×240, 행 오프셋 80, 회전 180도, SPI 24MHz.
-- Windows 모의 검증: 게임 규칙 21개 + 화면·드라이버 9개, 총 30개 통과.
-- 실제 GPIO 칩 라벨·핀 이름·점유 상태는 실행 시 확인한다. 실제 TFT 출력과 버튼 동작은 아직 미검증이다.
+- 수정 후 Windows 모의 검증: 게임 규칙 21개 + 화면·드라이버·오류 회귀 검증 11개, 총 32개 통과. 이전 버전의 Pi 모의 테스트 30개 통과는 사용자 제공 결과로 확인했다.
+- Pi에서 GPIO 검사·출력 요청 다음 단계인 SPI 모드 설정에서 EINVAL이 발생했다. 지원되지 않는 SPI_NO_CS 플래그를 제거한 뒤 실제 TFT 출력 재검증을 기다리고 있다. 버튼 읽기는 아직 미구현이다.
 
 ## 구현 범위
 
 `hardware.py`는 Python 표준 라이브러리의 `os`, `struct`, `fcntl`을 사용해 Linux GPIO v2와 SPI 장치에 직접 요청한다. 외부 GPIO·SPI·Adafruit·Pillow 패키지는 사용하지 않는다. 외부 라이브러리 소스도 포함하지 않는다.
 
-RP1 칩과 GPIO8/25/24/26의 이름을 검사한 후 CS·DC·Reset·Backlight 출력을 확보한다. 칩·핀 매핑이 다르거나 다른 프로그램이 사용 중이면 강제 해제하지 않고 오류로 중단한다. SPI는 수동 CS를 사용하고 픽셀 데이터를 최대 4096바이트 단위로 보낸다. 종료와 초기화 오류 시 장치 핸들을 닫고 백라이트를 끄며 저장한 SPI 설정을 복구한다.
+RP1 칩과 GPIO8/25/24/26의 이름을 검사한 후 CS·DC·Reset·Backlight 출력을 확보한다. 칩·핀 매핑이 다르거나 다른 프로그램이 사용 중이면 강제 해제하지 않고 오류로 중단한다. SPI는 기본 모드 0으로 설정한다. 기존 `spi0-0cs` overlay가 CS 핀 설정을 분리한 환경에서 GPIO8로 CS를 수동 제어하고 픽셀 데이터를 최대 4096바이트 단위로 보낸다. 지원되지 않는 `SPI_NO_CS` 플래그는 요청하지 않는다. 종료와 초기화 오류 시 장치 핸들을 닫고 백라이트를 끄며 저장한 SPI 설정을 복구한다.
 
 현재는 화면 출력만 구현했다. `read_buttons()`나 게임 화면 렌더링·메뉴 조작은 아직 구현하지 않았다.
+
+## 실제 발견한 SPI 모드 오류
+
+사용자 제공 Pi 출력은 모의 테스트 30개 통과 후 `Display test failed: [Errno 22] Invalid argument`였다. 추가 진단에서 실패 요청이 `SPI_IOC_WR_MODE32` (`0x40046B05`, 4바이트)이고 드라이버가 `SPI_NO_CS` 값 `0x40`을 쓰던 단계임을 확인했다.
+
+[Raspberry Pi Linux 6.18 계열의 DW SPI 드라이버](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/drivers/spi/spi-dw-core.c)는 지원 모드에 이 플래그를 포함하지 않는다. [기존 spi0-0cs overlay](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/arch/arm/boot/dts/overlays/spi0-0cs-overlay.dts)는 CS 핀 설정을 분리하므로 현재 환경에서는 SPI 모드 0과 기존 수동 GPIO CS 제어를 사용하도록 수정했다. 부팅 설정을 바꾸거나 패키지를 설치하지 않았다.
+
+플래그 `0x40`을 거절하는 모의 커널을 추가해 이전 코드의 실패를 재현했고, 수정 후 초기화·전송 테스트를 통과했다. 이후 ioctl 오류에는 요청 번호와 원래 errno가 표시된다. 실제 패널 출력은 아직 성공으로 기록하지 않았다.
 
 ## Windows에서 장치 없는 검사
 

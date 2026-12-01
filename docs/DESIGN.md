@@ -33,7 +33,7 @@ Windows의 `C:\Users\ASUS\Desktop\항공대\임베디드\Project`에서 수정·
 
 Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html)와 [GPIO character device API](https://docs.kernel.org/userspace-api/gpio/chardev.html)를 제공합니다. Python의 `os`, `fcntl`, `struct` 등으로 이 인터페이스를 호출하고 ST7789 초기화·데이터 전송을 직접 구현하는 방안을 검토합니다. 이 인터페이스를 직접 호출하는 첫 출력용 `hardware.py`와 `test_display.py`를 작성하고 모의 검증했습니다. 실물 출력은 아직 검증하지 않았습니다.
 
-사용자 제공 출력으로 `/dev/spidev0.0`, `/dev/gpiochip0`과 `gpiochip4 -> gpiochip0` 별칭, 사용자 `spi`·`gpio` 그룹, 기존 `spi0-0cs` 설정을 확인했습니다. 첫 출력 코드는 RP1 라벨·GPIO8/25/24/26의 이름과 점유 상태를 실행 시 검사합니다. 확인 결과가 다르면 강제 제어하지 않고 중단합니다. 기존 SPI·부팅 설정은 자동 변경하지 않으며, RGB 색상 출력부터 실물 검증합니다. 절차와 구현 근거는 [첫 출력 안내](DISPLAY.md)에 있습니다.
+사용자 제공 출력으로 `/dev/spidev0.0`, `/dev/gpiochip0`과 `gpiochip4 -> gpiochip0` 별칭, 사용자 `spi`·`gpio` 그룹, 기존 `spi0-0cs` 설정을 확인했습니다. 첫 출력 코드는 RP1 라벨·GPIO8/25/24/26의 이름과 점유 상태를 실행 시 검사합니다. 확인 결과가 다르면 강제 제어하지 않고 중단합니다. Pi에서 모의 테스트 30개는 통과했지만 실제 SPI 초기화의 `SPI_NO_CS` 요청이 EINVAL로 거절됐습니다. 해당 플래그를 제거해 기본 모드 0과 수동 GPIO CS를 사용하도록 수정했습니다. 기존 SPI·부팅 설정은 변경하지 않으며, 수정 후 RGB 색상 출력을 재검증해야 합니다. 절차와 구현 근거는 [첫 출력 안내](DISPLAY.md)에 있습니다.
 
 ## 단순한 코드 구조
 

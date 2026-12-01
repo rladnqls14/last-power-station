@@ -16,9 +16,9 @@ GPIO_CHIP_INFO = 0x8044B401
 GPIO_LINE_INFO = 0xC100B405
 GPIO_REQUEST_LINES = 0xC250B407
 GPIO_SET_VALUES = 0xC010B40F
-SPI_NO_CS = 0x40
+SPI_MODE_0 = 0x00
 SPI_SETTINGS = (
-    (0x80046B05, 0x40046B05, "=I", SPI_NO_CS),
+    (0x80046B05, 0x40046B05, "=I", SPI_MODE_0),
     (0x80016B02, 0x40016B02, "=B", 0),
     (0x80016B03, 0x40016B03, "=B", 8),
 )
@@ -27,7 +27,11 @@ SPI_READ_SPEED, SPI_WRITE_SPEED = 0x80046B04, 0x40046B04
 
 def _ioctl(fd, request, data):
     import fcntl
-    return fcntl.ioctl(fd, request, data)
+    try:
+        return fcntl.ioctl(fd, request, data)
+    except OSError as error:
+        detail = error.strerror or str(error)
+        raise OSError(error.errno, f"ioctl 0x{request:08X}: {detail}") from error
 
 
 def _text(data):
