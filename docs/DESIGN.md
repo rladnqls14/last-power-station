@@ -31,7 +31,7 @@ Windows의 `C:\Users\ASUS\Desktop\항공대\임베디드\Project`에서 수정·
 
 `renderer.py`는 `bytearray` 기반 RGB565 버퍼에 도형과 직접 작성한 5×7 영문·숫자를 그립니다. 현재 화면은 기능 검사용 임시 UI이며 사용자가 추후 제공하는 UI를 적용합니다. 색상·좌표·글꼴·그리기는 렌더러에 모아 게임 규칙과 분리합니다. 외부 이미지 디코더·폰트 렌더러에 의존하지 않는 형식부터 사용하며 한글 전체 출력은 구현 범위와 가독성을 확인한 뒤 결정합니다.
 
-Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html)와 [GPIO character device API](https://docs.kernel.org/userspace-api/gpio/chardev.html)를 제공합니다. Python의 `os`, `fcntl`, `struct` 등으로 이 인터페이스를 호출하고 ST7789 초기화·데이터 전송을 직접 구현하는 방안을 검토합니다. 이 인터페이스를 직접 호출하는 첫 출력용 `hardware.py`와 `test_display.py`를 작성하고 모의 검증했습니다. SPI 모드 수정 후 사용자에게서 실제 화면이 보인다는 결과를 받았습니다. 상세 색상·방향·화면 잘림 여부는 아직 확인하지 않았습니다.
+Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html)와 [GPIO character device API](https://docs.kernel.org/userspace-api/gpio/chardev.html)를 제공합니다. Python의 `os`, `fcntl`, `struct` 등으로 이 인터페이스를 호출하고 ST7789 초기화·데이터 전송을 직접 구현하는 방안을 검토합니다. 이 인터페이스를 직접 호출하는 첫 출력용 `hardware.py`를 작성하고 모의 검증했습니다. SPI 모드 수정 후 사용자에게서 실제 화면이 보인다는 결과를 받았습니다. 상세 색상·방향·화면 잘림 여부는 아직 확인하지 않았습니다.
 
 사용자 제공 출력으로 `/dev/spidev0.0`, `/dev/gpiochip0`과 `gpiochip4 -> gpiochip0` 별칭, 사용자 `spi`·`gpio` 그룹, 기존 `spi0-0cs` 설정을 확인했습니다. 첫 출력 코드는 RP1 라벨·GPIO8/25/24/26의 이름과 점유 상태를 실행 시 검사합니다. 확인 결과가 다르면 강제 제어하지 않고 중단합니다. Pi에서 모의 테스트 30개는 통과했지만 실제 SPI 초기화의 `SPI_NO_CS` 요청이 EINVAL로 거절됐습니다. 해당 플래그를 제거해 기본 모드 0과 수동 GPIO CS를 사용하도록 수정했습니다. 수정본 실행 안내 후 사용자가 TFT 화면 표시 성공을 보고했습니다. 기존 SPI·부팅 설정은 변경하지 않았으며 색상·방향·잘림 여부는 추가 확인합니다. 절차와 구현 근거는 [첫 출력 안내](DISPLAY.md)에 있습니다.
 
@@ -47,7 +47,7 @@ Linux는 [SPI 사용자 인터페이스](https://docs.kernel.org/spi/spidev.html
 | `config.py` | 실행 위치와 무관한 설정 로딩, 설정 오류 확인 |
 | `config.json` | 모든 밸런스 수치와 출현표 |
 | `tests/test_game.py` | 규칙의 경계 사례 검증 |
-| `hardware.py` / `test_display.py` | SPI·GPIO 직접 제어; 수정 후 실제 TFT 화면 표시를 사용자 보고로 확인 |
+| `hardware.py` | SPI·GPIO 직접 제어; 수정 후 실제 TFT 화면 표시를 사용자 보고로 확인 |
 | `tests/test_hardware.py` | 모의 커널 응답으로 데이터·정리·실패 경로 검증 |
 | `tests/test_renderer.py` | 버퍼 경계·상태 무변경·명령 후 갱신·종료 정리 검증 |
 

@@ -7,7 +7,6 @@ import unittest
 from unittest.mock import Mock, patch
 
 import hardware as hw
-from test_display import make_pattern
 
 
 class FakeKernel:
@@ -197,15 +196,6 @@ class IoctlTests(unittest.TestCase):
                 hw._ioctl(30, 0x40046B05, b"\x40\0\0\0")
         self.assertEqual(failed.exception.errno, errno.EINVAL)
         self.assertIn("0x40046B05", str(failed.exception))
-
-
-class PatternTests(unittest.TestCase):
-    def test_pattern_size_marker_and_color_bars(self):
-        frame = make_pattern()
-        self.assertEqual(len(frame), hw.FRAME_BYTES)
-        self.assertEqual(frame[:2], b"\xff\xff")
-        row = frame[20 * 480:21 * 480]
-        self.assertEqual(row, b"\xf8\x00" * 80 + b"\x07\xe0" * 80 + b"\x00\x1f" * 80)
 
 
 if __name__ == "__main__":
