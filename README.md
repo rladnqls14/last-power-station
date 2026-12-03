@@ -86,6 +86,8 @@ TFT 모드는 시작 이미지를 표시합니다. 아래 명령은 터미널의
 
 `assets.py`는 [W3C PNG 규격](https://www.w3.org/TR/png-3/)에 따라 청크·CRC·필터를 확인하고 `zlib`로 압축을 해제합니다. Pillow, NumPy, Adafruit/Blinka, 외부 GPIO·SPI 패키지, 외부 폰트는 사용하지 않습니다. 기존에 설치된 패키지도 import하지 않으며 외부 코드를 복사하거나 우회 호출하지 않습니다. 하드웨어는 표준 `os`, `struct`, `fcntl`로 제어합니다.
 
+전투용 이미지 원본 6장(배경, 타워 3단계, 적 2종)은 `asset/source/`에 보관합니다. 현재 게임에는 아직 연결하지 않았으며 축소·투명 합성 처리가 필요합니다.
+
 ## 검증과 코드 전달
 
 ```powershell
