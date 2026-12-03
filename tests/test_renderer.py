@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from config import load_config
+from assets import load_screen
 from game import Enemy, Game
 import main
 from renderer import BLUE, CYAN, GREEN, RED, WHITE, YELLOW, Renderer
@@ -107,6 +108,55 @@ class FakeDisplay:
 
 
 class GameViewTests(unittest.TestCase):
+    def test_title_help_start_and_menu_follow_image_buttons(self):
+        game = Game(load_config())
+        display = FakeDisplay()
+        commands = ["build 1", "2", "back", "1", "build 1", "menu", "quit"]
+        with patch("builtins.input", side_effect=commands), redirect_stdout(io.StringIO()):
+            self.assertEqual(main.run_game(game, display), 0)
+        self.assertEqual(display.frames[0], load_screen("title"))
+        self.assertEqual(display.frames[0], display.frames[1])
+        self.assertNotEqual(display.frames[1], display.frames[2])
+        self.assertEqual(display.frames[0], display.frames[3])
+        self.assertNotEqual(display.frames[3], display.frames[4])
+        self.assertEqual(display.frames[-1], load_screen("title"))
+        self.assertEqual((game.state, game.turn, game.towers), ("title", 1, [0, 0, 0]))
+
+    def test_help_preserves_an_active_game(self):
+        game = Game(load_config())
+        game.start()
+        game.build(1)
+        before = deepcopy(vars(game))
+        display = FakeDisplay()
+        with patch("builtins.input", side_effect=["help", "end", "", "quit"]), redirect_stdout(io.StringIO()):
+            main.run_game(game, display)
+        self.assertEqual(vars(game), before)
+        self.assertEqual(display.frames[0], display.frames[-1])
+        self.assertEqual(display.frames[1], display.frames[2])
+
+    def test_both_results_use_images_and_allow_retry_or_menu(self):
+        for result in ("victory", "defeat"):
+            config = load_config()
+            if result == "victory":
+                config["waves"] = [[None, None, None] for _ in config["waves"]]
+            game = Game(config)
+            game.start()
+            while game.state == "action":
+                game.end_turn()
+            self.assertEqual(game.state, result)
+            display = FakeDisplay()
+            with patch("builtins.input", side_effect=["build 1", "2", "1", "quit"]), redirect_stdout(io.StringIO()):
+                main.run_game(game, display)
+            self.assertEqual(display.frames[0], load_screen(result))
+            self.assertEqual(display.frames[1], load_screen(result))
+            self.assertEqual(display.frames[2], load_screen("title"))
+            self.assertEqual((game.state, game.turn, game.health), ("action", 1, config["max_health"]))
+            # 결과 화면의 첫 번째 버튼은 타이틀을 거치지 않고 재시작한다.
+            game.state = result
+            with patch("builtins.input", side_effect=["1", "quit"]), redirect_stdout(io.StringIO()):
+                main.run_game(game, FakeDisplay())
+            self.assertEqual((game.state, game.turn, game.towers), ("action", 1, [0, 0, 0]))
+
     def test_terminal_commands_refresh_tft_and_restart_clears_objects(self):
         game = Game(load_config())
         game.start()
@@ -133,6 +183,7 @@ class GameViewTests(unittest.TestCase):
                     self.assertEqual(main.main(), 0)
         self.assertTrue(display.closed)
         self.assertEqual(len(display.frames), 1)
+        self.assertEqual(display.frames[0], load_screen("title"))
 
 
 if __name__ == "__main__":

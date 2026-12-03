@@ -32,6 +32,9 @@ class Game:
     def start(self) -> None:
         self._reset("action")
 
+    def return_to_title(self) -> None:
+        self._reset("title")
+
     @property
     def upcoming(self) -> list[str | None]:
         if self.turn <= len(self.config["waves"]):

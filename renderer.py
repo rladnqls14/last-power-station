@@ -1,4 +1,6 @@
-"""게임 상태를 임시 도형과 직접 작성한 글자로 RGB565 버퍼에 그린다."""
+"""메뉴 이미지를 표시하고 게임 상태를 도형과 글자로 그린다."""
+
+from assets import load_screen
 
 WIDTH = HEIGHT = 240
 BACKGROUND = 0x0841
@@ -66,6 +68,7 @@ FONT = {
 class Renderer:
     def __init__(self):
         self.buffer = bytearray(WIDTH * HEIGHT * 2)
+        self.screens = {name: load_screen(name) for name in ("title", "victory", "defeat")}
 
     def clear(self, color=BACKGROUND):
         self.buffer[:] = color.to_bytes(2, "big") * (WIDTH * HEIGHT)
@@ -103,6 +106,8 @@ class Renderer:
 
     # 상태 표시는 게임 데이터를 읽기만 하며 게임 규칙을 실행하지 않는다.
     def draw(self, game, selected_lane=0, message=""):
+        if game.state in self.screens:
+            return self.screens[game.state]
         if game.config["lanes"] != 3 or game.config["cells"] != 4:
             raise ValueError("The first TFT layout requires 3 lanes and 4 cells.")
         if type(selected_lane) is not int or not 0 <= selected_lane < 3:
@@ -111,6 +116,25 @@ class Renderer:
         self._status(game)
         self._battlefield(game, selected_lane)
         self._footer(game, message)
+        return bytes(self.buffer)
+
+    def draw_help(self, config):
+        self.clear()
+        self.text(12, 12, "HOW TO PLAY", YELLOW, scale=2)
+        lines = (
+            f"DEFEND {config['lanes']} LANES FOR {len(config['waves'])} WAVES.",
+            f"TAKE {config['actions_per_turn']} ACTIONS PER TURN.",
+            "BUILD N: PLACE A TOWER IN LANE N",
+            "UPGRADE N: STRENGTHEN THAT TOWER",
+            "REPAIR: RESTORE STATION HEALTH",
+            "END: SPAWN / FIRE / MOVE",
+            "N: NORMAL, A: ARMORED ENEMY",
+            "CLEAR ALL ENEMIES TO WIN.",
+            "HP 0: DEFEAT. NEW: RESTART.",
+        )
+        for index, line in enumerate(lines):
+            self.text(12, 45 + index * 17, line, max_width=216)
+        self.text(12, 218, "BACK / ENTER: RETURN", YELLOW)
         return bytes(self.buffer)
 
     def _status(self, game):
