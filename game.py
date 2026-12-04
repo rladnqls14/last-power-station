@@ -14,6 +14,13 @@ class Enemy:
     health: int
 
 
+@dataclass
+class BattleScene:
+    game: "Game"
+    phase: str
+    marks: tuple
+
+
 class Game:
     def __init__(self, config: dict):
         validate_config(config)
@@ -93,18 +100,28 @@ class Game:
         return "Repaired the power station."
 
     # 출현 → 공격 → 처치 → 이동 → 피해 → 승패
-    def end_turn(self) -> list[str]:
+    def end_turn(self, *, scenes=None) -> list[str]:
         if self.state != "action":
             return ["Start a new game before ending a turn."]
         self.state = "battle"
         events = []
 
+        # 표시용 복사본만 저장한다. 연출에서 전투를 다시 계산하지 않는다.
+        def record(phase, marks=()):
+            if scenes is not None:
+                scenes.append(BattleScene(deepcopy(self), phase, tuple(marks)))
+
+        spawned = []
         for lane, kind in enumerate(self.upcoming):
             if kind is not None:
                 self.enemies.append(Enemy(kind, lane, self.config["cells"] - 1,
                                           self.config["enemies"][kind]["health"]))
                 events.append(f"Lane {lane + 1}: {kind} appeared.")
+                spawned.append((lane, self.config["cells"] - 1))
+        if spawned:
+            record("spawn", spawned)
 
+        shots = []
         for lane, level in enumerate(self.towers):
             targets = [enemy for enemy in self.enemies if enemy.lane == lane and enemy.health > 0]
             if level > 0 and targets:
@@ -112,22 +129,35 @@ class Game:
                 damage = self.config["tower_damage"][level - 1]
                 target.health = max(0, target.health - damage)
                 events.append(f"Lane {lane + 1}: tower dealt {damage} damage to {target.kind}.")
+                shots.append((lane, target.cell, damage))
+        if shots:
+            record("fire", shots)
 
+        destroyed = []
         for enemy in self.enemies:
             if enemy.health <= 0:
                 events.append(f"Lane {enemy.lane + 1}: {enemy.kind} destroyed.")
+                destroyed.append((enemy.lane, enemy.cell))
         self.enemies = [enemy for enemy in self.enemies if enemy.health > 0]
+        if destroyed:
+            record("destroy", destroyed)
+        if self.enemies:
+            record("move")
 
         survivors = []
+        hits = []
         for enemy in self.enemies:
             enemy.cell -= 1
             if enemy.cell < 0:
                 damage = self.config["enemies"][enemy.kind]["damage"]
                 self.health = max(0, self.health - damage)
                 events.append(f"Lane {enemy.lane + 1}: power station took {damage} damage.")
+                hits.append((enemy.lane, damage))
             else:
                 survivors.append(enemy)
         self.enemies = survivors
+        if hits:
+            record("hit", hits)
 
         if self.health <= 0:
             self.state = "defeat"

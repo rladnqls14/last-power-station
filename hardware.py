@@ -10,12 +10,14 @@ from time import sleep
 WIDTH = HEIGHT = 240
 FRAME_BYTES = WIDTH * HEIGHT * 2
 PINS = (8, 25, 24, 26)
+BUTTONS = {"up": 17, "down": 22, "left": 27, "right": 23, "center": 4, "a": 5, "b": 6}
 CS, DC, RESET, BACKLIGHT = range(4)
 
 GPIO_CHIP_INFO = 0x8044B401
 GPIO_LINE_INFO = 0xC100B405
 GPIO_REQUEST_LINES = 0xC250B407
 GPIO_SET_VALUES = 0xC010B40F
+GPIO_GET_VALUES = 0xC010B40E
 SPI_MODE_0 = 0x00
 SPI_SETTINGS = (
     (0x80046B05, 0x40046B05, "=I", SPI_MODE_0),
@@ -38,15 +40,15 @@ def _text(data):
     return data.split(b"\0", 1)[0].decode("utf-8", errors="replace")
 
 
-def _check_gpio(fd):
+def _check_gpio(fd, pins=PINS):
     info = bytearray(68)
     _ioctl(fd, GPIO_CHIP_INFO, info)
-    name, label, lines = struct.unpack("=32s32sI", info)
+    _, label, lines = struct.unpack("=32s32sI", info)
     label = _text(label)
-    if "rp1" not in label.lower() or lines <= max(PINS):
+    if "rp1" not in label.lower() or lines <= max(pins):
         raise RuntimeError(f"Expected Raspberry Pi 5 RP1 GPIO chip, got {label!r} ({lines} lines).")
 
-    for pin in PINS:
+    for pin in pins:
         line = bytearray(256)
         struct.pack_into("=I", line, 64, pin)
         _ioctl(fd, GPIO_LINE_INFO, line)
@@ -57,12 +59,11 @@ def _check_gpio(fd):
             raise RuntimeError(f"GPIO mapping mismatch: offset {pin} is {pin_name!r}.")
         if flags & 1:
             raise RuntimeError(f"GPIO{pin} is already used by {consumer or 'another process'}. Stop that program first.")
-    return f"{_text(name)} / {label} / {lines} lines"
 
 
 class Hardware:
     def __init__(self, spi_device="/dev/spidev0.0", gpio_device="/dev/gpiochip0",
-                 speed=24_000_000, rotation=180, bgr=False):
+                 speed=24_000_000, rotation=180, bgr=False, buttons=False):
         if sys.platform != "linux" or struct.calcsize("P") != 8:
             raise RuntimeError("TFT control requires 64-bit Linux. Run this in the Pi SSH terminal.")
         if rotation not in (0, 180):
@@ -70,14 +71,17 @@ class Hardware:
         if type(speed) is not int or not 1 <= speed <= 24_000_000:
             raise ValueError("SPI speed must be between 1 and 24000000 Hz.")
 
-        self._chip_fd = self._lines_fd = self._spi_fd = None
+        self._chip_fd = self._lines_fd = self._spi_fd = self._buttons_fd = None
         self._saved_spi = []
         self.rotation = rotation
         self.bgr = bgr
         try:
             self._chip_fd = os.open(gpio_device, os.O_RDONLY)
-            self.gpio_info = _check_gpio(self._chip_fd)
+            pins = (*PINS, *BUTTONS.values()) if buttons else PINS
+            _check_gpio(self._chip_fd, pins)
             self._request_outputs()
+            if buttons:
+                self._request_buttons()
             self._spi_fd = os.open(spi_device, os.O_RDWR)
             self._configure_spi(speed)
             self._initialize_display()
@@ -103,6 +107,27 @@ class Hardware:
     def _set(self, index, value):
         data = bytearray(struct.pack("=QQ", int(bool(value)) << index, 1 << index))
         _ioctl(self._lines_fd, GPIO_SET_VALUES, data)
+
+    # 버튼은 입력·풀업·낮은 전압에서 눌림으로 설정하고 한 번에 읽는다.
+    def _request_buttons(self):
+        request = bytearray(592)
+        struct.pack_into("=7I", request, 0, *BUTTONS.values())
+        request[256:288] = b"last-power-buttons".ljust(32, b"\0")
+        struct.pack_into("=Q", request, 288, (1 << 2) | (1 << 8) | (1 << 1))
+        struct.pack_into("=I", request, 560, len(BUTTONS))
+        _ioctl(self._chip_fd, GPIO_REQUEST_LINES, request)
+        self._buttons_fd = struct.unpack_from("=i", request, 588)[0]
+        if self._buttons_fd < 0:
+            self._buttons_fd = None
+            raise OSError("Kernel did not return a button line handle.")
+
+    def read_buttons(self):
+        if self._buttons_fd is None:
+            raise RuntimeError("Button input is not enabled or the display is closed.")
+        data = bytearray(struct.pack("=QQ", 0, (1 << len(BUTTONS)) - 1))
+        _ioctl(self._buttons_fd, GPIO_GET_VALUES, data)
+        bits = struct.unpack_from("=Q", data)[0]
+        return {name for index, name in enumerate(BUTTONS) if bits & (1 << index)}
 
     def _configure_spi(self, speed):
         settings = (*SPI_SETTINGS, (SPI_READ_SPEED, SPI_WRITE_SPEED, "=I", speed))
@@ -185,7 +210,7 @@ class Hardware:
             for request, value in reversed(self._saved_spi):
                 with suppress(OSError):
                     _ioctl(self._spi_fd, request, value)
-        for attribute in ("_spi_fd", "_lines_fd", "_chip_fd"):
+        for attribute in ("_spi_fd", "_buttons_fd", "_lines_fd", "_chip_fd"):
             fd = getattr(self, attribute)
             setattr(self, attribute, None)
             if fd is not None:

@@ -12,7 +12,7 @@
   "repair_amount": 3,
   "enemies": {
     "normal": {"health": 3, "damage": 2},
-    "armored": {"health": 7, "damage": 4}
+    "armored": {"health": 6, "damage": 4}
   },
   "waves": [
     ["normal", null, null],
